@@ -23,7 +23,7 @@ func TestSecondSessionDownlinkAndRelease(t *testing.T) {
 	}
 	primary, secondary, ue := listen(), listen(), listen()
 	g := &Gnb{teidGenerator: NewTeidGenerator()}
-	log := logger.NewGnbLogger(0, "", false)
+	log := logger.NewGnbLogger("error", "", false)
 	g.GnbLogger = &log
 	imsi := "imsi-208930000000001"
 	ulTeid := []byte{0, 0, 0, 7}
@@ -71,4 +71,20 @@ func TestSecondSessionDownlinkAndRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 	g.removeSecondSession(next)
+}
+
+func TestParseGtpPacketWithSessionContainer(t *testing.T) {
+	packet := []byte{
+		0x34, 0xff, 0, 12, 0, 0, 0, 2, // mandatory header
+		0, 0, 0, 0x85, // optional fields point to the session container
+		1, 0, 1, 0, // one four-octet extension, no next extension
+		0x45, 0, 0, 20, // payload
+	}
+	teid, payload, err := parseGtpPacket(packet)
+	if err != nil || teid != "00000002" || !bytes.Equal(payload, packet[16:]) {
+		t.Fatalf("decoded TEID %q, payload %x, error %v", teid, payload, err)
+	}
+	if _, _, err := parseGtpPacket(packet[:15]); err == nil {
+		t.Fatal("truncated GTP-U packet was accepted")
+	}
 }

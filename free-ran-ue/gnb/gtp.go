@@ -196,42 +196,37 @@ func forwardPacketToUe(gtpPacket []byte, ranDataPlaneServer *net.UDPConn, dlTeid
 	}
 }
 
-// parse GTP packet, will return the TEID and payload
-func parseGtpPacket(gtpPacket []byte) (string, []byte, error) {
-	basicHeader, headerLength := gtpPacket[:8], 8
-
-	isNextExtensionHeader, isSequenceNumber, isNPDUNumber := false, false, false
-
-	if basicHeader[0]&constant.IS_NEXT_EXTENSION_HEADER != 0 {
-		isNextExtensionHeader = true
+// parseGtpPacket returns the downlink TEID and payload of a GTP-U G-PDU.
+func parseGtpPacket(packet []byte) (string, []byte, error) {
+	const basicLength = 8
+	if len(packet) < basicLength || packet[0]>>5 != 1 || packet[1] != 0xff {
+		return "", nil, fmt.Errorf("invalid GTP-U G-PDU header")
 	}
-
-	if basicHeader[0]&constant.IS_SEQUENCE_NUMBER != 0 {
-		isSequenceNumber = true
+	packetLength := basicLength + int(binary.BigEndian.Uint16(packet[2:4]))
+	if packetLength > len(packet) {
+		return "", nil, fmt.Errorf("truncated GTP-U payload")
 	}
-
-	if basicHeader[0]&constant.IS_N_PDU_NUMBER != 0 {
-		isNPDUNumber = true
-	}
-
-	if isNextExtensionHeader || isSequenceNumber || isNPDUNumber {
-		headerLength += 3
-	}
-
-	if !isNextExtensionHeader {
-		return hex.EncodeToString(basicHeader[4:]), gtpPacket[headerLength:], nil
-	}
-
-	for {
-		switch gtpPacket[headerLength] {
-		case constant.NEXT_EXTENSION_HEADER_TYPE_NO_MORE_EXTENSION_HEADERS:
-			headerLength += 1
-			return hex.EncodeToString(basicHeader[4:]), gtpPacket[headerLength:], nil
-		case constant.NEXT_EXTENSION_HEADER_TYPE_PDU_SESSION_CONTAINER:
-			extensionHeaderLength := gtpPacket[headerLength+1]
-			headerLength += 2 + int(extensionHeaderLength)*constant.NEXT_EXTENSION_HEADER_TYPE_PDU_SESSION_CONTAINER_LENGTH
-		default:
-			return "", nil, fmt.Errorf("unknown GTP extension header type: %d", gtpPacket[headerLength])
+	offset := basicLength
+	flags := packet[0]
+	if flags&(constant.IS_NEXT_EXTENSION_HEADER|constant.IS_SEQUENCE_NUMBER|constant.IS_N_PDU_NUMBER) != 0 {
+		offset += 4
+		if offset > packetLength {
+			return "", nil, fmt.Errorf("truncated GTP-U optional fields")
 		}
 	}
+	if flags&constant.IS_NEXT_EXTENSION_HEADER != 0 {
+		next := packet[offset-1]
+		for next != constant.NEXT_EXTENSION_HEADER_TYPE_NO_MORE_EXTENSION_HEADERS {
+			if offset >= packetLength {
+				return "", nil, fmt.Errorf("missing GTP-U extension header")
+			}
+			size := int(packet[offset]) * 4
+			if size == 0 || offset+size > packetLength {
+				return "", nil, fmt.Errorf("invalid GTP-U extension header length")
+			}
+			offset += size
+			next = packet[offset-1]
+		}
+	}
+	return hex.EncodeToString(packet[4:8]), packet[offset:packetLength], nil
 }
