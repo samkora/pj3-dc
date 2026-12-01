@@ -23,7 +23,7 @@ func TestSecondSessionDownlinkAndRelease(t *testing.T) {
 	}
 	primary, secondary, ue := listen(), listen(), listen()
 	g := &Gnb{teidGenerator: NewTeidGenerator()}
-	log := logger.NewGnbLogger("error", "", false)
+	log := logger.NewGnbLogger("error", "", true)
 	g.GnbLogger = &log
 	imsi := "imsi-208930000000001"
 	ulTeid := []byte{0, 0, 0, 7}
