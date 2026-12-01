@@ -500,7 +500,7 @@ func (g *Gnb) setupN2() error {
 	return nil
 }
 
-func (g *Gnb) setupN1(ranUe *RanUe) error {
+func (g *Gnb) setupN1(ctx context.Context, ranUe *RanUe) error {
 	g.RanLog.Infoln("Setting up N1")
 
 	// ue initialization
@@ -513,7 +513,7 @@ func (g *Gnb) setupN1(ranUe *RanUe) error {
 	if len(ranUe.GetDlTeid()) == 0 {
 		return fmt.Errorf("no available downlink TEID")
 	}
-	if err := g.processUePduSessionEstablishment(ranUe, constant.PDU_SESSION_ID); err != nil {
+	if err := g.processUePduSessionEstablishment(ctx, ranUe, constant.PDU_SESSION_ID); err != nil {
 		return err
 	}
 
@@ -527,7 +527,7 @@ func (g *Gnb) setupN1(ranUe *RanUe) error {
 	g.GtpLog.Debugf("Sent DL TEID %s to imsiTodlTeidAndUeType", hex.EncodeToString(ranUe.GetDlTeid()))
 
 	if g.ranDataPlanePort2 != 0 {
-		if err := g.processUePduSessionEstablishment(ranUe, constant.SECOND_PDU_SESSION_ID); err != nil {
+		if err := g.processUePduSessionEstablishment(ctx, ranUe, constant.SECOND_PDU_SESSION_ID); err != nil {
 			return err
 		}
 	}
@@ -639,7 +639,7 @@ func (g *Gnb) handleRanConnection(ctx context.Context, ranUe *RanUe) {
 		ranUe.Release(g.ranUeNgapIdGenerator, g.teidGenerator)
 	}()
 
-	if err := g.setupN1(ranUe); err != nil {
+	if err := g.setupN1(ctx, ranUe); err != nil {
 		g.RanLog.Errorf("Error setting up N1: %v", err)
 		return
 	}
@@ -848,7 +848,7 @@ func (g *Gnb) processUeInitialization(ranUe *RanUe) error {
 	return nil
 }
 
-func (g *Gnb) processUePduSessionEstablishment(ranUe *RanUe, sessionID int64) error {
+func (g *Gnb) processUePduSessionEstablishment(ctx context.Context, ranUe *RanUe, sessionID int64) error {
 	g.NgapLog.Infof("Processing UE %s PDU session establishment", ranUe.GetMobileIdentityIMSI())
 
 	// receive pdu session establishment request from UE and send to AMF
@@ -888,7 +888,9 @@ func (g *Gnb) processUePduSessionEstablishment(ranUe *RanUe, sessionID int64) er
 		if err != nil {
 			return err
 		}
-	case <-time.After(15 * time.Second):
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(time.Minute):
 		return fmt.Errorf("timed out waiting for PDU session setup")
 	}
 	g.NgapLog.Infof("UE %s PDU session establishment completed", ranUe.GetMobileIdentityIMSI())
