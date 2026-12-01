@@ -20,12 +20,14 @@ const (
 
 // for UE
 const (
-	PDU_SESSION_ID = 4
+	PDU_SESSION_ID        = 4
+	SECOND_PDU_SESSION_ID = 5
 )
 
 // between RAN and UE
 const (
 	UE_DATA_PLANE_INITIAL_PACKET = "initial packet"
+	UE_SECOND_SESSION_SUFFIX     = " 5"
 	UE_TUNNEL_UPDATE             = "tunnel update"
 	UE_IMSI_PREFIX               = "imsi-"
 )

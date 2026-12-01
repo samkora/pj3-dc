@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net"
+	"time"
 
 	"github.com/free-ran-ue/free-ran-ue/v2/constant"
 	"github.com/free5gc/ngap/aper"
@@ -59,6 +60,10 @@ func (x *XnPdu) Unmarshal(data []byte) error {
 }
 
 func xnInterfaceProcessor(conn net.Conn, g *Gnb) {
+	defer func() { _ = conn.Close() }()
+	if err := conn.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		return
+	}
 	buffer := make([]byte, 4096)
 	n, err := conn.Read(buffer)
 	if err != nil {
@@ -85,6 +90,15 @@ func xnInterfaceProcessor(conn net.Conn, g *Gnb) {
 	switch msg := ngapMsg.(type) {
 	case *message.PDUSessionResourceSetupRequest:
 		g.XnLog.Infoln("Processing NGAP PDU Session Resource Setup Request")
+		if msg.PDUSessionResourceSetupListSUReq != nil && len(msg.PDUSessionResourceSetupListSUReq.List) == 1 {
+			item := msg.PDUSessionResourceSetupListSUReq.List[0]
+			if item.PDUSessionID != nil && item.PDUSessionID.Value == constant.SECOND_PDU_SESSION_ID {
+				if err := g.setupXnSecondSession(conn, xnPdu.Imsi, item); err != nil {
+					g.XnLog.Warnf("Error setting up second PDU session over XN: %v", err)
+				}
+				return
+			}
+		}
 		xnPduSessionResourceSetupProcessor(g, conn, xnPdu.Imsi, msg)
 	case *message.PDUSessionResourceModifyIndication:
 		g.XnLog.Infoln("Processing NGAP PDU Session Resource Modify Indication")

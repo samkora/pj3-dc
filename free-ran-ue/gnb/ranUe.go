@@ -54,8 +54,13 @@ type RanUe struct {
 
 	n1Conn           net.Conn
 	dataPlaneAddress *net.UDPAddr
+	dataPlaneMu      sync.Mutex
+	secondSession    *secondDataSession
+	secondXnConn     net.Conn
 
-	pduSessionEstablishmentCompleteChan    chan struct{}
+	setupMu                                sync.Mutex
+	setupSessionID                         int64
+	pduSessionEstablishmentCompleteChan    chan error
 	ueContextReleaseCompleteChan           chan struct{}
 	pduSessionModifyIndicationCompleteChan chan struct{}
 
@@ -77,7 +82,7 @@ func NewRanUe(n1Conn net.Conn, ranUeNgapIdGenerator *RanUeNgapIdGenerator) *RanU
 
 		n1Conn: n1Conn,
 
-		pduSessionEstablishmentCompleteChan:    make(chan struct{}),
+		pduSessionEstablishmentCompleteChan:    make(chan error, 1),
 		ueContextReleaseCompleteChan:           make(chan struct{}),
 		pduSessionModifyIndicationCompleteChan: make(chan struct{}),
 
@@ -89,7 +94,6 @@ func NewRanUe(n1Conn net.Conn, ranUeNgapIdGenerator *RanUeNgapIdGenerator) *RanU
 func (r *RanUe) Release(ranUeNgapIdGenerator *RanUeNgapIdGenerator, teidGenerator *TeidGenerator) {
 	ranUeNgapIdGenerator.ReleaseRanUeId(r.ranUeNgapId)
 	teidGenerator.ReleaseTeid(r.dlTeid)
-	close(r.pduSessionEstablishmentCompleteChan)
 	close(r.ueContextReleaseCompleteChan)
 	close(r.pduSessionModifyIndicationCompleteChan)
 }
@@ -126,6 +130,8 @@ func (r *RanUe) GetN1Conn() net.Conn {
 }
 
 func (r *RanUe) GetDataPlaneAddress() *net.UDPAddr {
+	r.dataPlaneMu.Lock()
+	defer r.dataPlaneMu.Unlock()
 	return r.dataPlaneAddress
 }
 
@@ -150,10 +156,12 @@ func (r *RanUe) SetDlTeid(dlTeid []byte) {
 }
 
 func (r *RanUe) SetDataPlaneAddress(dataPlaneAddress *net.UDPAddr) {
+	r.dataPlaneMu.Lock()
+	defer r.dataPlaneMu.Unlock()
 	r.dataPlaneAddress = dataPlaneAddress
 }
 
-func (r *RanUe) GetPduSessionEstablishmentCompleteChan() chan struct{} {
+func (r *RanUe) GetPduSessionEstablishmentCompleteChan() chan error {
 	return r.pduSessionEstablishmentCompleteChan
 }
 

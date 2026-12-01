@@ -25,6 +25,7 @@ func bringUpUeTunnelDevice(ueTunnelDeviceName string, ip string) (*water.Interfa
 
 	for _, cmd := range cmds {
 		if err := exec.Command(cmd[0], cmd[1:]...).Run(); err != nil {
+			_ = tun.Close()
 			return nil, fmt.Errorf("error bringing up tunnel device: %v", err)
 		}
 	}

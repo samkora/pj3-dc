@@ -84,8 +84,11 @@ func forwardGtpPacketToN3Conn(ctx context.Context, n3Conn *net.UDPConn, gtpChann
 		case packet := <-gtpChannel:
 			n, err := n3Conn.Write(packet)
 			if err != nil {
-				gnbLogger.GtpLog.Errorf("Error writing GTP packet to N3 connection: %v", err)
-				return
+				if errors.Is(err, net.ErrClosed) {
+					return
+				}
+				gnbLogger.GtpLog.Warnf("Error writing GTP packet to N3 connection: %v", err)
+				continue
 			}
 			gnbLogger.GtpLog.Tracef("Forwarded %d bytes of GTP packet to N3 connection", n)
 			gnbLogger.GtpLog.Debugln("Forwarded GTP packet to N3 connection")
@@ -121,7 +124,7 @@ func receiveGtpPacketFromN3Conn(ctx context.Context, n3Conn *net.UDPConn, ranDat
 }
 
 // format GTP packet and write to gtpChannel
-func formatGtpPacketAndWriteToGtpChannel(teid []byte, packet []byte, gtpChannel chan []byte, gnbLogger *logger.GnbLogger) {
+func formatGtpPacketAndWriteToGtpChannel(ctx context.Context, teid []byte, packet []byte, gtpChannel chan []byte, gnbLogger *logger.GnbLogger) {
 	gtpHeader := make([]byte, 12)
 
 	gtpHeader[0] = 0x32
@@ -133,7 +136,11 @@ func formatGtpPacketAndWriteToGtpChannel(teid []byte, packet []byte, gtpChannel 
 	gtpPacket := append(gtpHeader, packet...)
 	gnbLogger.GtpLog.Tracef("Formatted GTP packet: %+v", gtpPacket)
 
-	gtpChannel <- gtpPacket
+	select {
+	case gtpChannel <- gtpPacket:
+	case <-ctx.Done():
+		return
+	}
 	gnbLogger.GtpLog.Tracef("Wrote %d bytes of GTP packet to gtpChannel", len(gtpPacket))
 	gnbLogger.GtpLog.Debugln("Wrote GTP packet to gtpChannel")
 }
@@ -154,6 +161,10 @@ func forwardPacketToUe(gtpPacket []byte, ranDataPlaneServer *net.UDPConn, dlTeid
 	}
 
 	switch u := ue.(type) {
+	case *secondDataSession:
+		if err := u.sendDownlink(payload); err != nil {
+			gnbLogger.GtpLog.Warnf("Error writing GTP payload to second PDU session: %v", err)
+		}
 	case *RanUe:
 		gnbLogger.GtpLog.Debugf("Loaded UE %s for DL TEID: %s", u.GetMobileIdentityIMSI(), teid)
 		dataPlaneAddress := u.GetDataPlaneAddress()
